@@ -67,10 +67,12 @@ def prepare_data() -> str:
 
         from datacollective import download_dataset
 
-        print("downloading from Mozilla Data Collective ...")
+        dl_dir = "/kaggle/temp" if os.path.isdir("/kaggle") else "/content/cv28"
+        os.makedirs(dl_dir, exist_ok=True)
+        print("downloading from Mozilla Data Collective ...", flush=True)
         INPUT_DIR = str(
             download_dataset(
-                DATASET_ID, download_directory="/kaggle/temp", extract=True
+                DATASET_ID, download_directory=dl_dir, extract=True
             )
         )
 
@@ -242,7 +244,22 @@ def main():
         default=1e-5,
         help="learning rate (use 5e-6 when continuing from an already fine-tuned checkpoint)",
     )
+    parser.add_argument(
+        "--work-dir",
+        default=WORK_DIR,
+        help="directory for checkpoints and exported models",
+    )
+    parser.add_argument(
+        "--save-steps",
+        type=int,
+        default=0,
+        help="save checkpoint every N steps (useful on Colab for disconnect safety; 0 = per epoch)",
+    )
     cli_args = parser.parse_args()
+
+    work_dir = cli_args.work_dir
+    out_dir = f"{work_dir}/whisper-small-ckb"
+    os.makedirs(work_dir, exist_ok=True)
 
     data_dir = prepare_data()
     train_df, dev_df = load_frames(data_dir)
@@ -271,8 +288,20 @@ def main():
     sig = inspect.signature(Seq2SeqTrainingArguments.__init__).parameters
     eval_kw = "eval_strategy" if "eval_strategy" in sig else "evaluation_strategy"
 
+    use_step_saves = cli_args.save_steps > 0
+    save_kwargs = (
+        {"save_strategy": "steps", "save_steps": cli_args.save_steps, "load_best_model_at_end": False}
+        if use_step_saves
+        else {
+            "save_strategy": "epoch",
+            "load_best_model_at_end": True,
+            "metric_for_best_model": "wer",
+            "greater_is_better": False,
+        }
+    )
+
     args = Seq2SeqTrainingArguments(
-        output_dir=f"{WORK_DIR}/ckpt",
+        output_dir=f"{work_dir}/ckpt",
         per_device_train_batch_size=16,
         per_device_eval_batch_size=8,
         gradient_accumulation_steps=1,
@@ -283,18 +312,14 @@ def main():
         fp16=True,                      # T4 has no bf16
         predict_with_generate=True,
         generation_max_length=225,
-        # save_strategy must match the eval strategy for load_best_model_at_end.
-        save_strategy="epoch",
         save_total_limit=2,
         logging_steps=50,
-        dataloader_num_workers=4,
+        dataloader_num_workers=min(4, os.cpu_count() or 2),
         remove_unused_columns=False,    # collator reads "audio" and "sentence"
         report_to="none",
-        load_best_model_at_end=True,
-        metric_for_best_model="wer",
-        greater_is_better=False,
         seed=SEED,
         **{eval_kw: "epoch"},
+        **save_kwargs,
     )
 
     trainer = Seq2SeqTrainer(
@@ -306,16 +331,16 @@ def main():
         compute_metrics=make_compute_metrics(processor),
     )
 
-    # Resume after a Kaggle disconnect instead of restarting from zero.
+    # Resume after a disconnect instead of restarting from zero.
     ckpts = sorted(
-        glob.glob(f"{WORK_DIR}/ckpt/checkpoint-*"),
+        glob.glob(f"{work_dir}/ckpt/checkpoint-*"),
         key=lambda p: int(p.rsplit("-", 1)[-1]),
     )
     trainer.train(resume_from_checkpoint=ckpts[-1] if ckpts else None)
 
-    trainer.save_model(OUT_DIR)
-    processor.save_pretrained(OUT_DIR)
-    print("saved:", OUT_DIR)
+    trainer.save_model(out_dir)
+    processor.save_pretrained(out_dir)
+    print("saved:", out_dir)
     metrics = trainer.evaluate()
     print("dev WER:", metrics["eval_wer"])
     print("dev CER:", metrics["eval_cer"])
@@ -324,13 +349,13 @@ def main():
     subprocess.run(
         [
             "ct2-transformers-converter",
-            "--model", OUT_DIR,
+            "--model", out_dir,
             "--quantization", "int8",
-            "--output_dir", OUT_DIR + "-ct2",
+            "--output_dir", out_dir + "-ct2",
         ],
         check=True,
     )
-    print("ct2:", OUT_DIR + "-ct2")
+    print("ct2:", out_dir + "-ct2")
 
 
 if __name__ == "__main__":
