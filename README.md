@@ -46,8 +46,13 @@ If you *did* upload a dataset, `prepare_data()` uses it and skips the download.
 
 What it does:
 
-- warm-starts from `razhan/whisper-small-ckb` (already speaks Sorani)
+- warm-starts from `razhan/whisper-small-ckb` (already speaks Sorani); pass
+  `--base-model <path-or-hf-id> --epochs 1` to continue training from a previous
+  checkpoint
 - 95/5 split by `client_id`, so no speaker is in both train and dev
+- cleans training labels (`ھ`→`ه`, `ي`→`ی`, `ك`→`ک`, strips tatweel/diacritics)
+  and drops Arabic-keyboard `ه`-for-`ە` corrupted rows from the training split
+  while leaving dev untouched for apples-to-apples WER comparison
 - 2 epochs, lr 1e-5, fp16, batch 16, SpecAugment, gradient checkpointing
 - saves a checkpoint at the end of each epoch and resumes if the session dies
 - writes `/kaggle/working/whisper-small-ckb` and `whisper-small-ckb-ct2`
@@ -86,6 +91,7 @@ copied to the clipboard automatically, and can be edited before pressing
 the pipeline. Run the GUI checks with:
 
 ```bash
+.venv/bin/python test_kurdish_text.py
 .venv/bin/python test_gui.py
 ```
 

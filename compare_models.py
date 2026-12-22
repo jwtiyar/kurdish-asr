@@ -39,12 +39,16 @@ TRAIN_WER = 20.36  # fine-tuned model on these 500 clips, measured during traini
 BEAM_SIZE = 5
 
 
-def normalize(text: str) -> str:
-    text = text.replace("\u064a", "\u06cc")  # ي -> ی
-    text = text.replace("\u0643", "\u06a9")  # ك -> ک
-    text = text.replace("\u0640", "")  # tatweel
-    text = re.sub(r"[\u064b-\u0652]", "", text)  # Arabic diacritics
-    return " ".join(text.split())
+try:
+    from kurdish_text import normalize_kurdish as normalize
+except ImportError:
+    def normalize(text: str) -> str:
+        text = text.replace("\u06be", "\u0647")  # ھ -> ه
+        text = text.replace("\u064a", "\u06cc")  # ي -> ی
+        text = text.replace("\u0643", "\u06a9")  # ك -> ک
+        text = text.replace("\u0640", "")  # tatweel
+        text = re.sub(r"[\u064b-\u0652]", "", text)  # Arabic diacritics
+        return " ".join(text.split())
 
 
 # ------------------------------------------------------------------- data
@@ -292,17 +296,25 @@ def main():
     print(f"loading {BASE_MODEL} ...", flush=True)
     razhan_preds = eval_razhan(dev_df, args.batch_size)
     refs = [normalize(s) for s in dev_df.sentence]
-    razhan_wer = 100 * jiwer.wer(refs, [normalize(p) for p in razhan_preds])
-    print(f"\nrazhan/whisper-small-ckb WER: {razhan_wer:.2f}%", flush=True)
+    razhan_norm = [normalize(p) for p in razhan_preds]
+    razhan_wer = 100 * jiwer.wer(refs, razhan_norm)
+    razhan_cer = 100 * jiwer.cer(refs, razhan_norm)
+    print(f"\nrazhan/whisper-small-ckb WER: {razhan_wer:.2f}%  CER: {razhan_cer:.2f}%", flush=True)
 
     ct2_dir = find_ct2(args.ct2_dir)
     ours_preds = None
     ours_wer = None
+    ours_cer = None
     if ct2_dir:
         print(f"\nfine-tuned CT2 model: {ct2_dir}", flush=True)
         ours_preds = eval_ct2(ct2_dir, dev_df)
-        ours_wer = 100 * jiwer.wer(refs, [normalize(p) for p in ours_preds])
-        print(f"fine-tuned WER (app settings): {ours_wer:.2f}%", flush=True)
+        ours_norm = [normalize(p) for p in ours_preds]
+        ours_wer = 100 * jiwer.wer(refs, ours_norm)
+        ours_cer = 100 * jiwer.cer(refs, ours_norm)
+        print(
+            f"fine-tuned WER (app settings): {ours_wer:.2f}%  CER: {ours_cer:.2f}%",
+            flush=True,
+        )
     else:
         print(
             "fine-tuned ct2-ckb/ not attached; training eval WER was "
@@ -311,13 +323,19 @@ def main():
         )
 
     print("\n--- summary (lower is better) ---")
-    print(f"razhan base (this run)  : {razhan_wer:.2f}%")
+    print(f"razhan base (this run)  : WER {razhan_wer:.2f}%  | CER {razhan_cer:.2f}%")
     if ours_wer is not None:
-        print(f"fine-tuned (this run)   : {ours_wer:.2f}%  (beam={BEAM_SIZE}, no hotwords)")
-        print(f"change vs razhan (run)  : {razhan_wer - ours_wer:+.2f} points (positive = ours better)")
+        print(
+            f"fine-tuned (this run)   : WER {ours_wer:.2f}%  | CER {ours_cer:.2f}%  "
+            f"(beam={BEAM_SIZE}, no hotwords)"
+        )
+        print(
+            f"change vs razhan (run)  : WER {razhan_wer - ours_wer:+.2f} pts | "
+            f"CER {razhan_cer - ours_cer:+.2f} pts (positive = ours better)"
+        )
     if args.samples == DEV_EVAL_SAMPLES:
-        print(f"fine-tuned (training)   : {TRAIN_WER:.2f}%")
-        print(f"change vs razhan (train): {razhan_wer - TRAIN_WER:+.2f} points")
+        print(f"fine-tuned (training)   : WER {TRAIN_WER:.2f}%")
+        print(f"change vs razhan (train): WER {razhan_wer - TRAIN_WER:+.2f} pts")
 
     for i in range(min(args.show, len(dev_df))):
         print(f"\n[{i}] REF:    {dev_df.sentence[i]}")
