@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+ct2-ckb/
+kaggle-out/
+samples/
+train.log
