@@ -114,6 +114,9 @@ def main():
     app.processEvents()
     record_and_stop(win, FakeRecorder(np.zeros(100, dtype=np.float32)))
     win.recorder = FakeRecorder(np.zeros(100, dtype=np.float32))
+    win.activateWindow()
+    win.record_btn.setFocus()
+    app.processEvents()
     combo = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
     QTest.keyClick(win.record_btn, Qt.Key.Key_Space, combo)
     app.processEvents()

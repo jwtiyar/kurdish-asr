@@ -23,6 +23,7 @@ import subprocess
 # One GPU avoids it; both need `accelerate launch --num_processes 2`.
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
+import jiwer
 import numpy as np
 import pandas as pd
 import torch
@@ -36,7 +37,6 @@ from transformers import (
     WhisperForConditionalGeneration,
     WhisperProcessor,
 )
-import evaluate
 
 INPUT_DIR = "/kaggle/input/whisper-central-kurdish-cv28"   # what you uploaded
 SCRATCH_DIR = "/kaggle/temp/cv28"                  # unzipped copy, if needed
@@ -203,21 +203,20 @@ except ImportError:
 
 
 def make_compute_metrics(processor):
-    metric = evaluate.load("wer")
-
     def compute(pred):
         label_ids = pred.label_ids.copy()
         label_ids[label_ids == -100] = processor.tokenizer.pad_token_id
         preds = processor.tokenizer.batch_decode(
             pred.predictions.tolist(), skip_special_tokens=True
         )
-        refs = processor.tokenizer.batch_decode(label_ids.tolist(), skip_special_tokens=True)
+        refs = processor.tokenizer.batch_decode(
+            label_ids.tolist(), skip_special_tokens=True
+        )
+        norm_preds = [normalize(p) for p in preds]
+        norm_refs = [normalize(r) for r in refs]
         return {
-            "wer": 100
-            * metric.compute(
-                predictions=[normalize(p) for p in preds],
-                references=[normalize(r) for r in refs],
-            )
+            "wer": 100 * jiwer.wer(norm_refs, norm_preds),
+            "cer": 100 * jiwer.cer(norm_refs, norm_preds),
         }
 
     return compute
@@ -236,6 +235,12 @@ def main():
         type=int,
         default=2,
         help="number of training epochs (~4.8 h/epoch on one T4)",
+    )
+    parser.add_argument(
+        "--lr",
+        type=float,
+        default=1e-5,
+        help="learning rate (use 5e-6 when continuing from an already fine-tuned checkpoint)",
     )
     cli_args = parser.parse_args()
 
@@ -271,7 +276,7 @@ def main():
         per_device_train_batch_size=16,
         per_device_eval_batch_size=8,
         gradient_accumulation_steps=1,
-        learning_rate=1e-5,
+        learning_rate=cli_args.lr,
         warmup_steps=500,
         num_train_epochs=cli_args.epochs,  # ~4.8 h/epoch on one T4; 3 would miss the 12 h cap
         gradient_checkpointing=True,
@@ -311,7 +316,9 @@ def main():
     trainer.save_model(OUT_DIR)
     processor.save_pretrained(OUT_DIR)
     print("saved:", OUT_DIR)
-    print("dev WER:", trainer.evaluate()["eval_wer"])
+    metrics = trainer.evaluate()
+    print("dev WER:", metrics["eval_wer"])
+    print("dev CER:", metrics["eval_cer"])
 
     # Quantised copy for the laptop (~250 MB instead of ~490 MB).
     subprocess.run(
