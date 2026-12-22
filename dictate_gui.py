@@ -8,7 +8,6 @@ to the clipboard automatically. Ctrl+Shift+Space toggles recording while the
 window has focus (Ctrl+Space is taken by Hyprland/Hex on this desktop).
 """
 
-import re
 import sys
 import threading
 import time
@@ -31,6 +30,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from kurdish_text import clean_transcript
+
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "ct2-ckb"
 SAMPLE_RATE = 16000
@@ -40,38 +41,6 @@ BEAM_SIZE = 5
 # Optional bias for heavy mixed Kurdish/English dictation (off by default
 # because faster-whisper injects it into every clip and can alter Kurdish words).
 HOTWORDS = "prompt API commit model chat code file script"
-
-# Safe post-processing for phonetic Sorani renderings of common dev terms.
-# Edit freely; only exact word/phrase matches are replaced.
-TECH_TERM_REPLACEMENTS = {
-    "ئەی پی ئای": "API",
-    "ئەیپی ئایی": "API",
-    "ئەیپی ئای": "API",
-    "ئەپی ئای": "API",
-    "کۆمیت": "commit",
-    "کۆمێت": "commit",
-    "کۆمید": "commit",
-    "پرۆمپت": "prompt",
-    "پڕۆمپت": "prompt",
-    "مۆدێل": "model",
-    "چات": "chat",
-    "کۆد": "code",
-    "فایل": "file",
-    "سکریپت": "script",
-    "سکڕیپت": "script",
-}
-_TECH_TERM_PATTERN = re.compile(
-    "(?<!\\w)("
-    + "|".join(
-        re.escape(k)
-        for k in sorted(TECH_TERM_REPLACEMENTS, key=len, reverse=True)
-    )
-    + ")(?!\\w)"
-)
-
-
-def apply_tech_terms(text: str) -> str:
-    return _TECH_TERM_PATTERN.sub(lambda m: TECH_TERM_REPLACEMENTS[m.group(0)], text)
 
 STYLE = """
 QWidget { background: #16181d; color: #e6e9ef; font-size: 14px; }
@@ -346,7 +315,7 @@ class DictationWindow(QWidget):
                 kwargs["hotwords"] = hotwords
             segments, _ = self.model.transcribe(audio, **kwargs)
             text = " ".join(s.text.strip() for s in segments).strip()
-            text = apply_tech_terms(text)
+            text = clean_transcript(text)
         except Exception as exc:
             self.transcribe_failed.emit(str(exc))
         else:

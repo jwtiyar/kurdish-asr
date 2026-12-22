@@ -82,8 +82,8 @@ def main():
     assert wait_until(lambda: win.record_btn.isEnabled(), 120), "model did not load"
     assert win.status.text() == "Ready", win.status.text()
     assert not win.hotwords_cb.isChecked(), "hotwords should be off by default"
-    assert dictate_gui.apply_tech_terms("ئەی پی ئای و کۆمیت بکە") == "API و commit بکە"
-    assert dictate_gui.apply_tech_terms("دەنگوباست چۆنە؟") == "دەنگوباست چۆنە؟"
+    assert dictate_gui.clean_transcript("ئەی پی ئای و کۆمیت بکە") == "API و commit بکە"
+    assert dictate_gui.clean_transcript("دەنگوباست چۆنە؟") == "دەنگوباست چۆنە؟"
     print("ok  model loaded, window ready, tech-term helper ok")
 
     # Microphone failure is shown in the window, not raised.
@@ -96,7 +96,9 @@ def main():
     # A click-click with no audio is rejected before transcription.
     record_and_stop(win, FakeRecorder(np.zeros(100, dtype=np.float32)))
     assert win.status.text().startswith("Too short"), win.status.text()
-    assert win.record_btn.isEnabled() and not win.transcript.toPlainText()
+    assert win.record_btn.isEnabled() and not win.transcript.toPlainText(), (
+        f"enabled={win.record_btn.isEnabled()} text={win.transcript.toPlainText()!r}"
+    )
     print("ok  too-short clip ignored")
 
     # One second of silence -> VAD finds no speech.
