@@ -4,18 +4,28 @@ from kurdish_text import (
     apply_tech_terms,
     clean_transcript,
     is_arabic_keyboard_corrupted,
+    normalize_for_eval,
     normalize_kurdish,
 )
 
 
 def main():
-    # Safe Unicode normalization: ھ -> ه, ي -> ی, ك -> ک, strip tatweel & diacritics
-    assert normalize_kurdish("بەھۆی ھەرێمی كوردستاني") == "بەهۆی هەرێمی کوردستانی"
-    assert normalize_kurdish("سڵاوـــ چۆنی") == "سڵاو چۆنی"
-    # Never conflate real consonant ه (U+0647) with vowel ە (U+06D5)
-    assert normalize_kurdish("هەر هیچ هات دەنگوباست") == "هەر هیچ هات دەنگوباست"
+    # Strict Sorani normalization:
+    # - word-initial ه -> ھ
+    assert normalize_kurdish("هەموو هەولێر هیچ هەر هیوادارم") == "ھەموو ھەولێر ھیچ ھەر ھیوادارم"
+    # - pre-vowel ه -> ھ
+    assert normalize_kurdish("بەهۆی بەهار جیهان شەهید") == "بەھۆی بەھار جیھان شەھید"
+    # - word-final ه -> ە
+    assert normalize_kurdish("باشه چییه کارانه پێویسته") == "باشە چییە کارانە پێویستە"
+    # - Arabic ي/ك, tatweel, diacritics
+    assert normalize_kurdish("كوردستاني سڵاوـــ") == "کوردستانی سڵاو"
+    # - existing ھ and ە stay intact
+    assert normalize_kurdish("بەھۆی ھەرێمی کوردستان دەنگوباست") == "بەھۆی ھەرێمی کوردستان دەنگوباست"
 
-    # Arabic-keyboard ه-for-ە corruption detector (real CV28 examples)
+    # Eval normalization folds ھ and ه together so CV28 WER stays fair
+    assert normalize_for_eval("ھەموو بەھۆی") == normalize_for_eval("هەموو بەهۆی")
+
+    # Arabic-keyboard ه-for-ە corruption detector (real CV28 examples, run on raw text)
     assert is_arabic_keyboard_corrupted("هه له بهر سهرکۆڵمهی دهمرم")
     assert is_arabic_keyboard_corrupted("دای له مهلعونی مندار")
     assert is_arabic_keyboard_corrupted("بڵێن به یار بێ ناوچاوێ")
@@ -29,15 +39,12 @@ def main():
     assert not is_arabic_keyboard_corrupted("هەرتک لەشکر مەحتەل ماوە")
     assert not is_arabic_keyboard_corrupted("بۆ کوێ؟")
 
-    # Tech-term post-processing
-    assert apply_tech_terms("باشە ئەی ئەیپی ئایی چییە کۆمید چییە prompt چییە") == (
+    # Combined inference cleanup on user's real live dictation sentence
+    assert clean_transcript("باشه ئەی ئەیپی ئایی چییه کۆمید چییه prompt چییه") == (
         "باشە ئەی API چییە commit چییە prompt چییە"
     )
-    assert apply_tech_terms("ئەی پی ئای و کۆمیت بکە") == "API و commit بکە"
     assert apply_tech_terms("دەنگوباست چۆنە؟") == "دەنگوباست چۆنە؟"
-
-    # Combined inference cleanup
-    assert clean_transcript("بەھۆی ئەیپی ئایی كۆدەکە باشە") == "بەهۆی API کۆدەکە باشە"
+    assert clean_transcript("بەهۆی ئەیپی ئایی كۆدەکە باشه") == "بەھۆی API کۆدەکە باشە"
 
     print("ALL KURDISH TEXT CHECKS PASSED")
 

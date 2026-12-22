@@ -40,7 +40,7 @@ BEAM_SIZE = 5
 
 
 try:
-    from kurdish_text import normalize_kurdish as normalize
+    from kurdish_text import normalize_for_eval as normalize
 except ImportError:
     def normalize(text: str) -> str:
         text = text.replace("\u06be", "\u0647")  # ھ -> ه

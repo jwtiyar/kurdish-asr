@@ -108,15 +108,15 @@ def load_frames(data_dir):
     train_df = df[~df["client_id"].isin(dev)].reset_index(drop=True)
     dev_df = df[df["client_id"].isin(dev)].reset_index(drop=True)
 
-    # Clean training labels only; keep dev_df raw so WER stays comparable
-    # across runs. Safe Unicode normalization fixes ھ/ي/ك without touching ه vs ە.
-    train_df["sentence"] = train_df["sentence"].map(normalize)
+    # Filter Arabic-keyboard ه-for-ە rows BEFORE normalizing training labels;
+    # keep dev_df raw so WER stays comparable across runs.
     corrupted = train_df["sentence"].map(is_arabic_keyboard_corrupted)
     n_dropped = int(corrupted.sum())
     if n_dropped:
         pct = 100.0 * n_dropped / len(train_df)
         print(f"dropped {n_dropped} Arabic-keyboard train clips ({pct:.2f}%)")
         train_df = train_df[~corrupted].reset_index(drop=True)
+    train_df["sentence"] = train_df["sentence"].map(normalize_kurdish)
 
     print(f"train: {len(train_df)} clips, {train_df.client_id.nunique()} speakers")
     print(f"dev:   {len(dev_df)} clips, {dev_df.client_id.nunique()} speakers")
@@ -167,19 +167,32 @@ class WhisperCollator:
 try:
     from kurdish_text import (
         is_arabic_keyboard_corrupted,
-        normalize_kurdish as normalize,
+        normalize_for_eval as normalize,
+        normalize_kurdish,
     )
 except ImportError:
     _ARABIC_KB_PARTICLES = frozenset({"به", "له", "که"})
     _EDGE_PUNCT = ".,!?;:،؛؟\"'()[]{}«»"
+    _WORD_INITIAL_HEH = re.compile(r"(?<!\w)\u0647")
+    _PRE_VOWEL_HEH = re.compile(r"\u0647(?=[\u06d5\u0627\u06c6\u0648\u06ce\u06cc])")
+    _WORD_FINAL_HEH = re.compile(r"\u0647(?!\w)")
 
-    def normalize(text: str) -> str:
-        text = text.replace("\u06be", "\u0647")   # ھ -> ه
+    def _normalize_base(text: str) -> str:
         text = text.replace("\u064a", "\u06cc")   # ي -> ی
         text = text.replace("\u0643", "\u06a9")   # ك -> ک
         text = text.replace("\u0640", "")         # tatweel
         text = re.sub(r"[\u064b-\u0652]", "", text)  # Arabic diacritics
         return " ".join(text.split())
+
+    def normalize(text: str) -> str:
+        return _normalize_base(text.replace("\u06be", "\u0647"))
+
+    def normalize_kurdish(text: str) -> str:
+        text = _normalize_base(text)
+        text = _WORD_INITIAL_HEH.sub("\u06be", text)
+        text = _PRE_VOWEL_HEH.sub("\u06be", text)
+        text = _WORD_FINAL_HEH.sub("\u06d5", text)
+        return text
 
     def is_arabic_keyboard_corrupted(text: str) -> bool:
         norm = normalize(text)

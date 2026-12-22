@@ -1,4 +1,13 @@
-"""Shared Sorani Kurdish Unicode normalization, data filtering, and dev-term cleanup."""
+"""Shared Sorani Kurdish Unicode normalization, data filtering, and dev-term cleanup.
+
+Strict Sorani Unicode conventions used for dictation output and cleaned training labels:
+  - ھ (U+06BE): consonant /h/ (always two-eyed, never confused with ە)
+  - ە (U+06D5): vowel /æ/ (non-joining on the left)
+  - ه (U+0647): resolved by position (word-initial / pre-vowel -> ھ, word-final -> ە)
+
+For WER/CER evaluation against raw Common Voice 28 labels, `normalize_for_eval`
+folds ھ -> ه so ھەموو and هەموو are scored as equivalent.
+"""
 
 import re
 
@@ -36,10 +45,12 @@ _TECH_TERM_PATTERN = re.compile(
 _ARABIC_KB_PARTICLES = frozenset({"به", "له", "که"})
 _EDGE_PUNCT = ".,!?;:،؛؟\"'()[]{}«»"
 
+_WORD_INITIAL_HEH = re.compile(r"(?<!\w)\u0647")
+_PRE_VOWEL_HEH = re.compile(r"\u0647(?=[\u06d5\u0627\u06c6\u0648\u06ce\u06cc])")
+_WORD_FINAL_HEH = re.compile(r"\u0647(?!\w)")
 
-def normalize_kurdish(text: str) -> str:
-    """Normalize safe Unicode variants without conflating ه (U+0647) and ە (U+06D5)."""
-    text = text.replace("\u06be", "\u0647")  # ھ (doachashmee) -> ه
+
+def _normalize_base(text: str) -> str:
     text = text.replace("\u064a", "\u06cc")  # ي -> ی
     text = text.replace("\u0643", "\u06a9")  # ك -> ک
     text = text.replace("\u0640", "")        # tatweel
@@ -47,9 +58,26 @@ def normalize_kurdish(text: str) -> str:
     return " ".join(text.split())
 
 
+def normalize_for_eval(text: str) -> str:
+    """Normalization for WER/CER scoring (folds ھ -> ه for fair CV28 comparison)."""
+    return _normalize_base(text.replace("\u06be", "\u0647"))
+
+
+def normalize_kurdish(text: str) -> str:
+    """Strict Sorani normalization: resolves ه (U+0647) to ھ (U+06BE) or ە (U+06D5)."""
+    text = _normalize_base(text)
+    text = _WORD_INITIAL_HEH.sub("\u06be", text)   # هەموو -> ھەموو
+    text = _PRE_VOWEL_HEH.sub("\u06be", text)      # بەهۆی -> بەھۆی
+    text = _WORD_FINAL_HEH.sub("\u06d5", text)     # باشه -> باشە
+    return text
+
+
 def is_arabic_keyboard_corrupted(text: str) -> bool:
-    """Return True if a Sorani sentence looks typed with Arabic ه instead of ە."""
-    norm = normalize_kurdish(text)
+    """Return True if a raw Sorani sentence looks typed with Arabic ه instead of ە.
+
+    Run on raw text before `normalize_kurdish` so standalone به/له/که are caught.
+    """
+    norm = _normalize_base(text.replace("\u06be", "\u0647"))
     words = [w.strip(_EDGE_PUNCT) for w in norm.split()]
     if any(w in _ARABIC_KB_PARTICLES for w in words):
         return True
@@ -63,5 +91,5 @@ def apply_tech_terms(text: str) -> str:
 
 
 def clean_transcript(text: str) -> str:
-    """Full inference cleanup: safe Unicode normalization + dev-term replacements."""
+    """Full inference cleanup: strict Sorani Unicode + dev-term replacements."""
     return apply_tech_terms(normalize_kurdish(text))
