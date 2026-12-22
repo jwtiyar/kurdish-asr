@@ -319,6 +319,7 @@ def main():
         warmup_steps=500,
         num_train_epochs=cli_args.epochs,  # ~4.8 h/epoch on one T4; 3 would miss the 12 h cap
         gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         fp16=True,                      # T4 has no bf16
         predict_with_generate=True,
         generation_max_length=225,
