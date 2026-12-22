@@ -266,9 +266,19 @@ def main():
     train_ds = to_dataset(train_df)
     dev_ds = to_dataset(dev_df).select(range(min(DEV_EVAL_SAMPLES, len(dev_df))))
 
-    processor = WhisperProcessor.from_pretrained(
-        cli_args.base_model, language="fa", task="transcribe"
-    )
+    try:
+        processor = WhisperProcessor.from_pretrained(
+            cli_args.base_model, language="fa", task="transcribe"
+        )
+    except Exception as exc:
+        print(
+            f"Processor load from {cli_args.base_model} failed ({exc}); "
+            f"falling back to {BASE_MODEL} (tokenizer is unchanged).",
+            flush=True,
+        )
+        processor = WhisperProcessor.from_pretrained(
+            BASE_MODEL, language="fa", task="transcribe"
+        )
     collator = WhisperCollator(processor)
 
     # The razhan checkpoint declares torch_dtype float16; AMP needs fp32 weights.
