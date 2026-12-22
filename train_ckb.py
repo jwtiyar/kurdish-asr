@@ -10,6 +10,7 @@ Kaggle setup:
   4. python train_ckb.py
 """
 
+import argparse
 import glob
 import inspect
 import os
@@ -106,6 +107,17 @@ def load_frames(data_dir):
 
     train_df = df[~df["client_id"].isin(dev)].reset_index(drop=True)
     dev_df = df[df["client_id"].isin(dev)].reset_index(drop=True)
+
+    # Clean training labels only; keep dev_df raw so WER stays comparable
+    # across runs. Safe Unicode normalization fixes ھ/ي/ك without touching ه vs ە.
+    train_df["sentence"] = train_df["sentence"].map(normalize)
+    corrupted = train_df["sentence"].map(is_arabic_keyboard_corrupted)
+    n_dropped = int(corrupted.sum())
+    if n_dropped:
+        pct = 100.0 * n_dropped / len(train_df)
+        print(f"dropped {n_dropped} Arabic-keyboard train clips ({pct:.2f}%)")
+        train_df = train_df[~corrupted].reset_index(drop=True)
+
     print(f"train: {len(train_df)} clips, {train_df.client_id.nunique()} speakers")
     print(f"dev:   {len(dev_df)} clips, {dev_df.client_id.nunique()} speakers")
     return train_df, dev_df
@@ -152,12 +164,29 @@ class WhisperCollator:
 
 
 # ------------------------------------------------------------------ wer
-def normalize(text: str) -> str:
-    text = text.replace("\u064a", "\u06cc")   # ي -> ی
-    text = text.replace("\u0643", "\u06a9")   # ك -> ک
-    text = text.replace("\u0640", "")         # tatweel
-    text = re.sub(r"[\u064b-\u0652]", "", text)  # Arabic diacritics
-    return " ".join(text.split())
+try:
+    from kurdish_text import (
+        is_arabic_keyboard_corrupted,
+        normalize_kurdish as normalize,
+    )
+except ImportError:
+    _ARABIC_KB_PARTICLES = frozenset({"به", "له", "که"})
+    _EDGE_PUNCT = ".,!?;:،؛؟\"'()[]{}«»"
+
+    def normalize(text: str) -> str:
+        text = text.replace("\u06be", "\u0647")   # ھ -> ه
+        text = text.replace("\u064a", "\u06cc")   # ي -> ی
+        text = text.replace("\u0643", "\u06a9")   # ك -> ک
+        text = text.replace("\u0640", "")         # tatweel
+        text = re.sub(r"[\u064b-\u0652]", "", text)  # Arabic diacritics
+        return " ".join(text.split())
+
+    def is_arabic_keyboard_corrupted(text: str) -> bool:
+        norm = normalize(text)
+        words = [w.strip(_EDGE_PUNCT) for w in norm.split()]
+        if any(w in _ARABIC_KB_PARTICLES for w in words):
+            return True
+        return len(words) >= 3 and "\u06d5" not in norm and norm.count("\u0647") >= 2
 
 
 def make_compute_metrics(processor):
@@ -183,19 +212,33 @@ def make_compute_metrics(processor):
 
 # ---------------------------------------------------------------- train
 def main():
+    parser = argparse.ArgumentParser(description="Fine-tune Whisper-small on Central Kurdish CV28.")
+    parser.add_argument(
+        "--base-model",
+        default=BASE_MODEL,
+        help="HF model ID or local checkpoint directory to warm-start from",
+    )
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=2,
+        help="number of training epochs (~4.8 h/epoch on one T4)",
+    )
+    cli_args = parser.parse_args()
+
     data_dir = prepare_data()
     train_df, dev_df = load_frames(data_dir)
     train_ds = to_dataset(train_df)
     dev_ds = to_dataset(dev_df).select(range(min(DEV_EVAL_SAMPLES, len(dev_df))))
 
     processor = WhisperProcessor.from_pretrained(
-        BASE_MODEL, language="fa", task="transcribe"
+        cli_args.base_model, language="fa", task="transcribe"
     )
     collator = WhisperCollator(processor)
 
     # The razhan checkpoint declares torch_dtype float16; AMP needs fp32 weights.
     model = WhisperForConditionalGeneration.from_pretrained(
-        BASE_MODEL, torch_dtype=torch.float32
+        cli_args.base_model, torch_dtype=torch.float32
     )
     model.generation_config.language = "fa"
     model.generation_config.task = "transcribe"
@@ -217,7 +260,7 @@ def main():
         gradient_accumulation_steps=1,
         learning_rate=1e-5,
         warmup_steps=500,
-        num_train_epochs=2,             # ~4.8 h/epoch on one T4; 3 would miss the 12 h cap
+        num_train_epochs=cli_args.epochs,  # ~4.8 h/epoch on one T4; 3 would miss the 12 h cap
         gradient_checkpointing=True,
         fp16=True,                      # T4 has no bf16
         predict_with_generate=True,
