@@ -1,0 +1,169 @@
+"""GUI smoke test: clicks the real window buttons with a WAV instead of the mic.
+
+Run:
+  .venv/bin/python test_gui.py
+
+Uses Qt's offscreen platform, so no window pops up. Saves screenshots next to
+the test output folder (/tmp/opencode) for inspection.
+"""
+
+import gc
+import os
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import numpy as np
+import pyperclip
+from faster_whisper.audio import decode_audio
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+import dictate_gui
+
+SAMPLE = Path(__file__).resolve().parent / "tests" / "sample.wav"
+OUT = Path("/tmp/opencode")
+app = QApplication(sys.argv)
+app.setStyle("Fusion")
+app.setStyleSheet(dictate_gui.STYLE)
+
+
+class FakeRecorder:
+    def __init__(self, audio=None, error=None):
+        self.audio = audio
+        self.error = error
+        self.started = False
+
+    def start(self):
+        if self.error:
+            raise RuntimeError(self.error)
+        self.started = True
+
+    def stop(self):
+        return self.audio
+
+
+def wait_until(predicate, timeout=90.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def click(button):
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    app.processEvents()
+
+
+def record_and_stop(win, recorder):
+    win.recorder = recorder
+    click(win.record_btn)
+    assert recorder.started, "Record click did not start the recorder"
+    assert win.recording, "Window is not in recording state"
+    assert win.record_btn.text() == "Stop"
+    assert win.status.text().startswith("Recording"), win.status.text()
+    click(win.record_btn)
+    assert not win.recording
+    assert win.record_btn.text() == "Record"
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    win = dictate_gui.DictationWindow()
+    win.show()
+
+    assert not win.record_btn.isEnabled(), "Record should be disabled while loading"
+    assert wait_until(lambda: win.record_btn.isEnabled(), 120), "model did not load"
+    assert win.status.text() == "Ready", win.status.text()
+    assert not win.hotwords_cb.isChecked(), "hotwords should be off by default"
+    assert dictate_gui.apply_tech_terms("ئەی پی ئای و کۆمیت بکە") == "API و commit بکە"
+    assert dictate_gui.apply_tech_terms("دەنگوباست چۆنە؟") == "دەنگوباست چۆنە؟"
+    print("ok  model loaded, window ready, tech-term helper ok")
+
+    # Microphone failure is shown in the window, not raised.
+    win.recorder = FakeRecorder(error="no mic")
+    click(win.record_btn)
+    assert "Microphone error: no mic" in win.status.text(), win.status.text()
+    assert not win.recording and win.record_btn.isEnabled()
+    print("ok  mic error shown:", win.status.text())
+
+    # A click-click with no audio is rejected before transcription.
+    record_and_stop(win, FakeRecorder(np.zeros(100, dtype=np.float32)))
+    assert win.status.text().startswith("Too short"), win.status.text()
+    assert win.record_btn.isEnabled() and not win.transcript.toPlainText()
+    print("ok  too-short clip ignored")
+
+    # One second of silence -> VAD finds no speech.
+    record_and_stop(win, FakeRecorder(np.zeros(16000, dtype=np.float32)))
+    assert wait_until(lambda: not win.busy and win.record_btn.isEnabled(), 60)
+    assert win.status.text().startswith("No speech recognized"), win.status.text()
+    assert not win.transcript.toPlainText()
+    print("ok  silence handled:", win.status.text())
+
+    # Keyboard shortcut: Ctrl+Shift+Space toggles recording while focused.
+    # gc.collect() catches a dropped reference to the QShortcut object.
+    gc.collect()
+    app.processEvents()
+    record_and_stop(win, FakeRecorder(np.zeros(100, dtype=np.float32)))
+    win.recorder = FakeRecorder(np.zeros(100, dtype=np.float32))
+    combo = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    QTest.keyClick(win.record_btn, Qt.Key.Key_Space, combo)
+    app.processEvents()
+    assert win.recording and win.recorder.started, "Ctrl+Shift+Space did not start recording"
+    assert win.record_btn.text() == "Stop"
+    QTest.keyClick(win.record_btn, Qt.Key.Key_Space, combo)
+    app.processEvents()
+    assert not win.recording and win.record_btn.text() == "Record"
+    assert win.status.text().startswith("Too short"), win.status.text()
+    print("ok  Ctrl+Shift+Space toggles recording")
+
+    # Real speech clip through the same Record/Stop path.
+    audio = decode_audio(str(SAMPLE), sampling_rate=16000)
+    win.recorder = FakeRecorder(audio)
+    click(win.record_btn)
+    assert win.record_btn.text() == "Stop" and win.recording
+    assert wait_until(lambda: False, 0.3) is False  # let the timer tick
+    assert win.status.text().startswith("Recording… 0:0"), win.status.text()
+    win.grab().save(str(OUT / "dictate_gui_recording.png"))
+    click(win.record_btn)
+    assert win.record_btn.text() == "Record"
+    assert win.status.text() == "Transcribing…", win.status.text()
+    assert wait_until(lambda: not win.busy and win.record_btn.isEnabled(), 120)
+    text = win.transcript.toPlainText()
+    assert len(text) > 10, f"transcript too short: {text!r}"
+    assert any("\u0600" <= ch <= "\u06ff" for ch in text), f"not Kurdish script: {text!r}"
+    assert win.status.text().startswith("Done in "), win.status.text()
+    assert "copied to clipboard" in win.status.text(), win.status.text()
+    assert pyperclip.paste().strip() == text.strip(), "clipboard does not match transcript"
+    assert win.copy_btn.isEnabled() and win.clear_btn.isEnabled()
+    win.grab().save(str(OUT / "dictate_gui.png"))
+    print("ok  transcribed:", text)
+    print("ok  status:", win.status.text())
+
+    # Editing the transcript and pressing Copy copies the edited text.
+    edited = "تاقیکردنەوەی دەستکاریکراو"
+    win.transcript.setPlainText(edited)
+    app.processEvents()
+    click(win.copy_btn)
+    assert win.status.text() == "Copied to clipboard", win.status.text()
+    assert pyperclip.paste().strip() == edited, pyperclip.paste()
+    print("ok  Copy copies edited transcript")
+
+    click(win.clear_btn)
+    assert not win.transcript.toPlainText()
+    assert win.status.text() == "Ready", win.status.text()
+    assert not win.copy_btn.isEnabled() and not win.clear_btn.isEnabled()
+    print("ok  Clear resets the window")
+
+    win.close()
+    print("ALL GUI CHECKS PASSED")
+
+
+if __name__ == "__main__":
+    main()
