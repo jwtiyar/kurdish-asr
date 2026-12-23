@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 import numpy as np
 import pyperclip
@@ -114,15 +114,12 @@ def main():
     app.processEvents()
     record_and_stop(win, FakeRecorder(np.zeros(100, dtype=np.float32)))
     win.recorder = FakeRecorder(np.zeros(100, dtype=np.float32))
-    win.activateWindow()
-    win.record_btn.setFocus()
-    app.processEvents()
     combo = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-    QTest.keyClick(win.record_btn, Qt.Key.Key_Space, combo)
+    QTest.keyClick(win, Qt.Key.Key_Space, combo)
     app.processEvents()
     assert win.recording and win.recorder.started, "Ctrl+Shift+Space did not start recording"
     assert win.record_btn.text() == "Stop"
-    QTest.keyClick(win.record_btn, Qt.Key.Key_Space, combo)
+    QTest.keyClick(win, Qt.Key.Key_Space, combo)
     app.processEvents()
     assert not win.recording and win.record_btn.text() == "Record"
     assert win.status.text().startswith("Too short"), win.status.text()
