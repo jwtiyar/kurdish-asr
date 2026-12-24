@@ -79,10 +79,14 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     tmp_data_dir = tempfile.TemporaryDirectory()
     data_dir = Path(tmp_data_dir.name)
-    win = dictate_gui.DictationWindow(data_dir=data_dir)
+    played = []
+    win = dictate_gui.DictationWindow(
+        data_dir=data_dir, player=lambda a, sr: played.append((len(a), sr))
+    )
     win.show()
 
     assert not win.record_btn.isEnabled(), "Record should be disabled while loading"
+    assert not win.play_btn.isEnabled(), "Play should be disabled initially"
     assert not win.save_btn.isEnabled(), "Save Sample should be disabled initially"
     assert wait_until(lambda: win.record_btn.isEnabled(), 120), "model did not load"
     assert win.status.text() == "Ready", win.status.text()
@@ -153,6 +157,13 @@ def main():
     print("ok  transcribed:", text)
     print("ok  status:", win.status.text())
 
+    # Play replays the last recorded clip before editing/saving.
+    assert win.play_btn.isEnabled(), "Play should be enabled after transcription"
+    click(win.play_btn)
+    assert len(played) == 1 and played[0] == (len(audio), 16000), played
+    assert win.status.text().startswith("Playing last clip"), win.status.text()
+    print("ok  Play replays recorded clip")
+
     # Editing the transcript and pressing Copy copies the edited text.
     edited = "تاقیکردنەوەی دەستکاریکراو"
     win.transcript.setPlainText(edited)
@@ -166,6 +177,7 @@ def main():
     assert win.save_btn.isEnabled(), "Save Sample should be enabled after transcription"
     click(win.save_btn)
     assert not win.save_btn.isEnabled(), "Save Sample should disable after saving to prevent duplicates"
+    assert not win.play_btn.isEnabled(), "Play should disable after saving"
     assert "Saved 0001.wav" in win.status.text() and "1 total" in win.status.text(), win.status.text()
     wav_path = data_dir / "clips" / "0001.wav"
     meta_path = data_dir / "metadata.tsv"

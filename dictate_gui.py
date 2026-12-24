@@ -114,6 +114,11 @@ class Recorder:
         return np.concatenate(self._frames)[:, 0]
 
 
+def _default_play(audio: np.ndarray, sample_rate: int) -> None:
+    sd.stop()
+    sd.play(audio, sample_rate)
+
+
 class DictationWindow(QWidget):
     model_loaded = Signal()
     model_failed = Signal(str)
@@ -121,11 +126,15 @@ class DictationWindow(QWidget):
     transcribe_failed = Signal(str)
 
     def __init__(
-        self, recorder: Recorder | None = None, data_dir: Path | None = None
+        self,
+        recorder: Recorder | None = None,
+        data_dir: Path | None = None,
+        player=None,
     ) -> None:
         super().__init__()
         self.recorder = recorder or Recorder()
         self.data_dir = data_dir or (ROOT / "my_data")
+        self.player = player or _default_play
         self.model: WhisperModel | None = None
         self.recording = False
         self.busy = False  # transcribing
@@ -193,6 +202,13 @@ class DictationWindow(QWidget):
         self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_btn.clicked.connect(self._copy)
 
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setMinimumHeight(54)
+        self.play_btn.setEnabled(False)
+        self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.play_btn.setToolTip("Replay the last recorded clip")
+        self.play_btn.clicked.connect(self._play_last)
+
         self.save_btn = QPushButton("Save Sample")
         self.save_btn.setMinimumHeight(54)
         self.save_btn.setEnabled(False)
@@ -211,6 +227,7 @@ class DictationWindow(QWidget):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         buttons.addWidget(self.record_btn, 2)
+        buttons.addWidget(self.play_btn, 1)
         buttons.addWidget(self.copy_btn, 1)
         buttons.addWidget(self.save_btn, 1)
         buttons.addWidget(self.clear_btn, 1)
@@ -274,12 +291,17 @@ class DictationWindow(QWidget):
             return
         if not self.recording:
             try:
+                sd.stop()
+            except Exception:
+                pass
+            try:
                 self.recorder.start()
             except Exception as exc:
                 self._set_status(f"Microphone error: {exc}", error=True)
                 return
             self._started = time.time()
             self._set_recording(True)
+            self._update_buttons()
             self.timer.start()
             self._tick()
         else:
@@ -382,6 +404,17 @@ class DictationWindow(QWidget):
         else:
             self._set_status("Clipboard unavailable on this system", error=True)
 
+    def _play_last(self) -> None:
+        if self._last_audio is None or len(self._last_audio) == 0:
+            return
+        try:
+            self.player(self._last_audio, SAMPLE_RATE)
+        except Exception as exc:
+            self._set_status(f"Playback error: {exc}", error=True)
+        else:
+            duration_s = len(self._last_audio) / SAMPLE_RATE
+            self._set_status(f"Playing last clip ({duration_s:.1f}s)…")
+
     def _save_sample(self) -> None:
         text = " ".join(self.transcript.toPlainText().split())
         if not text or self._last_audio is None or len(self._last_audio) == 0:
@@ -428,10 +461,12 @@ class DictationWindow(QWidget):
 
     def _update_buttons(self) -> None:
         has_text = bool(self.transcript.toPlainText().strip())
+        has_audio = self._last_audio is not None and len(self._last_audio) > 0
         self.copy_btn.setEnabled(has_text)
         self.clear_btn.setEnabled(has_text)
+        self.play_btn.setEnabled(has_audio and not self.recording and not self.busy)
         self.save_btn.setEnabled(
-            has_text and self._last_audio is not None and not self.busy
+            has_text and has_audio and not self.recording and not self.busy
         )
 
     def _set_status(self, text: str, error: bool = False) -> None:
@@ -440,6 +475,10 @@ class DictationWindow(QWidget):
 
     def closeEvent(self, event) -> None:
         self.timer.stop()
+        try:
+            sd.stop()
+        except Exception:
+            pass
         if self.recording:
             try:
                 self.recorder.stop()
