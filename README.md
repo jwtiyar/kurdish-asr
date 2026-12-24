@@ -61,59 +61,39 @@ Runtime: roughly 5 h per epoch on one T4 (measured: 4.8 h for 115k clips),
 so 2 epochs ≈ 10 h, near Kaggle's 12 h cap. Both T4s need `accelerate launch
 --num_processes 2 train_ckb.py` from a `.py` file; one card is simpler.
 
-## 3. Run on the laptop
+## 3. Local CLI smoke test & personal LoRA adaptation
 
-Download the `whisper-small-ckb-ct2` folder from the Kaggle output (~250 MB),
-put it next to `dictate.py` as `ct2-ckb/`.
+Download the `whisper-small-ckb-ct2` folder from the Kaggle output (~250 MB)
+and place it at `ct2-ckb/`. (The desktop GUI now lives in its own separate
+project; this repo focuses on training, data hygiene, LoRA adaptation, and
+benchmarking.)
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install faster-whisper sounddevice numpy pyperclip "av<19" PySide6-Essentials
-python dictate_gui.py     # desktop window
-python dictate.py         # terminal version
+pip install faster-whisper sounddevice numpy pyperclip "av<19"
+python dictate.py              # quick terminal dictation check
+python test_kurdish_text.py    # Unicode & text-cleanup unit tests
 ```
 
 `av<19` matters: faster-whisper 1.2 calls `av.open(metadata_errors=...)`, which
 newer PyAV removed, and decoding fails with a `TypeError` without the pin.
 
-### Desktop window (`dictate_gui.py`)
-
-Click **Record**, speak, click **Stop** (or press `Ctrl+Shift+Space` while the
-window is focused). `Ctrl+Space` is not used because Hyprland on this laptop
-already binds it to Hex. The transcript appears right-to-left in the box, is
-copied to the clipboard automatically, and can be edited before pressing
-**Copy** again. **Save Sample** saves the last recording (`my_data/clips/0001.wav`,
-16 kHz mono WAV) plus your edited transcript into `my_data/metadata.tsv` for
-personal voice adaptation. **Clear** empties the box.
-
-`kurdish-dictation.desktop` in `~/.local/share/applications/` adds a
-**Kurdish Dictation** entry to the app launcher, so no terminal is needed.
-
-`tests/sample.wav` is a synthetic English clip (not Kurdish) used only to check
-the pipeline. Run the GUI checks with:
-
-```bash
-.venv/bin/python test_kurdish_text.py
-.venv/bin/python test_gui.py
-```
-
-It clicks the real buttons on an offscreen window with a fake recorder, checks
-mic-error, too-short, silence, transcription, Copy and Clear, and saves
-screenshots to `/tmp/opencode/dictate_gui*.png`.
+For personal-voice LoRA adaptation (`my_data/metadata.tsv` + `my_data/clips/`),
+run `adapt_lora.py` on a GPU VM (Colab T4 or Kaggle T4).
 
 ## What this model is and isn't
 
-- Trained on read speech from volunteers. Your spontaneous commands will score
-  worse than the dev WER suggests.
+- Trained on read speech from volunteers (plus optional personal LoRA
+  adaptation via `adapt_lora.py`).
 - Whisper has no Kurdish token, so `language="fa"` is forced. Sorani letters
-  (ە ۆ ێ ڵ ڕ) come from byte-level tokens — they decode correctly, but the
-  tokenizer never saw them as single symbols.
+  (ھ ە ۆ ێ ڵ ڕ) come from byte-level tokens — they decode correctly, and
+  `kurdish_text.py` standardizes formal Sorani Unicode (`ھ` U+06BE for `/h/`,
+  `ە` U+06D5 for `/æ/`).
 - Mixed-in English words ("prompt", "commit", "API") are the weak spot.
   Decoding defaults to `BEAM_SIZE = 5` with no `hotwords` (injecting English
   hotwords hurt pure Kurdish suffixes like `دەنگوباست`). `TECH_TERM_REPLACEMENTS`
-  maps phonetic Sorani spellings (`ئەیپی ئایی`, `کۆمید`, etc.) to Latin dev
-  terms safely after decoding, and `dictate_gui.py` provides an opt-in
-  **English / dev hotwords** checkbox (off by default).
+  in `kurdish_text.py` maps phonetic Sorani spellings (`ئەیپی ئایی`, `کۆمید`,
+  etc.) to Latin dev terms safely after decoding.
 - Expect ~2–3 s per 6-second command on this laptop's CPU at int8.
 
 ## 4. Evaluation & comparison results
