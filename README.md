@@ -128,7 +128,8 @@ via `compare_models.py`):
 | **ours** (CV28 fine-tune, epoch 1) | 25.18% | Training eval on Kaggle. |
 | **ours** (CV28 fine-tune, epoch 2) | 20.36% | Training eval on Kaggle (+42.54 points better than `razhan` on the same 500 clips). |
 | **ours** (CV28 fine-tune, epoch 3) | **20.15%** | Cleaned formal Sorani labels (`2,566` Arabic-keyboard rows dropped, `31,426` unified to `ھ`/`ە`), `lr=5e-6`. **CER: 7.59%** (~92.4% character accuracy). Natively emits `U+06BE` (`ھ`) with zero `U+0647` (`ه`). |
-| **ours** (Epoch 3 + personal LoRA, active) | **23.21%** *(personal)* | LoRA (`r=16`, `q/k/v/out_proj`, `lr=5e-4`, best epoch 2) on 45 personal clips via `adapt_lora.py`. Improved 10 held-out personal clips from **25.89% → 23.21% WER** (+2.68 pts) and **6.46% → 6.13% CER**, and restored exact `دەنگوباست` on `clip1.wav` while keeping native `U+06BE` (`ھ`). Saved as `ct2-ckb/`. |
+| **ours** (Epoch 3 + LoRA, 45 clips) | 23.21% *(10-clip)* | LoRA (`r=16`, `lr=5e-4`, best epoch 2) on 45 personal clips: **25.89% → 23.21% WER** (+2.68 pts) on 10 held-out clips. |
+| **ours** (Epoch 3 + LoRA, 83 clips, active) | **32.88%** *(20-clip)* | LoRA (`r=16`, `lr=5e-4`, best epoch 2) on 83 personal clips (103 total): **42.92% → 32.88% WER** (**+10.05 pts**) and **14.53% → 10.16% CER** (**+4.37 pts**) on 20 held-out clips. Saved as `ct2-ckb/`. |
 
 *Note:* `razhan`'s model card reports `6.13%` on its own Common Voice 15 test
 split (2022), which is not comparable to unseen CV28 speakers.
