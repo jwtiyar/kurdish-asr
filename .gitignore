@@ -6,3 +6,7 @@ kaggle-out/
 samples/
 my_data/
 train.log
+.env
+.env.*
+kaggle.json
+*.token
