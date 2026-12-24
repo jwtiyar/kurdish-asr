@@ -140,6 +140,7 @@ class DictationWindow(QWidget):
         self.busy = False  # transcribing
         self._started = 0.0
         self._last_audio: np.ndarray | None = None
+        self._last_prediction: str = ""
 
         self.setWindowTitle("Kurdish Dictation")
         self.resize(560, 460)
@@ -347,6 +348,7 @@ class DictationWindow(QWidget):
             self._set_status("Too short — click Record and speak a little longer")
             return
         self._last_audio = audio
+        self._last_prediction = ""
         self.busy = True
         self.record_btn.setEnabled(False)
         self._update_buttons()
@@ -383,9 +385,11 @@ class DictationWindow(QWidget):
         self.record_btn.setFocus()
         if not text:
             self._last_audio = None
+            self._last_prediction = ""
             self._update_buttons()
             self._set_status(f"No speech recognized ({seconds:.1f}s) — try again")
             return
+        self._last_prediction = " ".join(text.split())
         self.transcript.setPlainText(text)
         self._update_buttons()
         if self._copy_to_clipboard(text):
@@ -398,6 +402,7 @@ class DictationWindow(QWidget):
     def _on_transcribe_failed(self, message: str) -> None:
         self.busy = False
         self._last_audio = None
+        self._last_prediction = ""
         self.record_btn.setEnabled(True)
         self._update_buttons()
         self._set_status(f"Transcription failed: {message}", error=True)
@@ -460,14 +465,16 @@ class DictationWindow(QWidget):
             wf.writeframes(pcm.tobytes())
 
         duration_s = len(self._last_audio) / SAMPLE_RATE
+        raw_pred = self._last_prediction
         write_header = not meta_path.exists()
         with meta_path.open("a", encoding="utf-8") as mf:
             if write_header:
-                mf.write("path\tsentence\tduration_s\n")
-            mf.write(f"clips/{filename}\t{text}\t{duration_s:.2f}\n")
+                mf.write("path\tsentence\tduration_s\traw_prediction\n")
+            mf.write(f"clips/{filename}\t{text}\t{duration_s:.2f}\t{raw_pred}\n")
 
         total = sum(1 for _ in meta_path.open("r", encoding="utf-8")) - 1
         self._last_audio = None
+        self._last_prediction = ""
         self._update_buttons()
         self._set_status(f"Saved {filename} ({duration_s:.1f}s) · {total} total")
         self.record_btn.setFocus()
@@ -475,6 +482,7 @@ class DictationWindow(QWidget):
     def _clear(self) -> None:
         self.transcript.clear()
         self._last_audio = None
+        self._last_prediction = ""
         self._update_buttons()
         if not self.recording and not self.busy and self.model is not None:
             self._set_status("Ready")

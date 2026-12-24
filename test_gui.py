@@ -192,9 +192,11 @@ def main():
     with wave.open(str(wav_path), "rb") as wf:
         assert wf.getnchannels() == 1 and wf.getsampwidth() == 2 and wf.getframerate() == 16000
     rows = meta_path.read_text(encoding="utf-8").strip().splitlines()
-    assert len(rows) == 2 and rows[0] == "path\tsentence\tduration_s"
-    assert rows[1].startswith(f"clips/0001.wav\t{edited}\t"), rows[1]
-    print("ok  Ctrl+S Save Sample wrote 0001.wav and metadata.tsv:", rows[1])
+    assert len(rows) == 2 and rows[0] == "path\tsentence\tduration_s\traw_prediction"
+    cols = rows[1].split("\t")
+    assert len(cols) == 4, rows[1]
+    assert cols[0] == "clips/0001.wav" and cols[1] == edited and cols[3] == text.strip(), rows[1]
+    print("ok  Ctrl+S Save Sample wrote 0001.wav and 4-column metadata.tsv")
 
     # Ctrl+L clears the window.
     QTest.keyClick(win, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
