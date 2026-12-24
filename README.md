@@ -82,7 +82,9 @@ Click **Record**, speak, click **Stop** (or press `Ctrl+Shift+Space` while the
 window is focused). `Ctrl+Space` is not used because Hyprland on this laptop
 already binds it to Hex. The transcript appears right-to-left in the box, is
 copied to the clipboard automatically, and can be edited before pressing
-**Copy** again. **Clear** empties the box.
+**Copy** again. **Save Sample** saves the last recording (`my_data/clips/0001.wav`,
+16 kHz mono WAV) plus your edited transcript into `my_data/metadata.tsv` for
+personal voice adaptation. **Clear** empties the box.
 
 `kurdish-dictation.desktop` in `~/.local/share/applications/` adds a
 **Kurdish Dictation** entry to the app launcher, so no terminal is needed.

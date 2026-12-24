@@ -10,7 +10,9 @@ the test output folder (/tmp/opencode) for inspection.
 import gc
 import os
 import sys
+import tempfile
 import time
+import wave
 from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -75,10 +77,13 @@ def record_and_stop(win, recorder):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    win = dictate_gui.DictationWindow()
+    tmp_data_dir = tempfile.TemporaryDirectory()
+    data_dir = Path(tmp_data_dir.name)
+    win = dictate_gui.DictationWindow(data_dir=data_dir)
     win.show()
 
     assert not win.record_btn.isEnabled(), "Record should be disabled while loading"
+    assert not win.save_btn.isEnabled(), "Save Sample should be disabled initially"
     assert wait_until(lambda: win.record_btn.isEnabled(), 120), "model did not load"
     assert win.status.text() == "Ready", win.status.text()
     assert not win.hotwords_cb.isChecked(), "hotwords should be off by default"
@@ -157,13 +162,29 @@ def main():
     assert pyperclip.paste().strip() == edited, pyperclip.paste()
     print("ok  Copy copies edited transcript")
 
+    # Save Sample writes 0001.wav + metadata.tsv with the edited text and prevents double-save.
+    assert win.save_btn.isEnabled(), "Save Sample should be enabled after transcription"
+    click(win.save_btn)
+    assert not win.save_btn.isEnabled(), "Save Sample should disable after saving to prevent duplicates"
+    assert "Saved 0001.wav" in win.status.text() and "1 total" in win.status.text(), win.status.text()
+    wav_path = data_dir / "clips" / "0001.wav"
+    meta_path = data_dir / "metadata.tsv"
+    assert wav_path.is_file() and meta_path.is_file()
+    with wave.open(str(wav_path), "rb") as wf:
+        assert wf.getnchannels() == 1 and wf.getsampwidth() == 2 and wf.getframerate() == 16000
+    rows = meta_path.read_text(encoding="utf-8").strip().splitlines()
+    assert len(rows) == 2 and rows[0] == "path\tsentence\tduration_s"
+    assert rows[1].startswith(f"clips/0001.wav\t{edited}\t"), rows[1]
+    print("ok  Save Sample wrote 0001.wav and metadata.tsv:", rows[1])
+
     click(win.clear_btn)
     assert not win.transcript.toPlainText()
     assert win.status.text() == "Ready", win.status.text()
-    assert not win.copy_btn.isEnabled() and not win.clear_btn.isEnabled()
+    assert not win.copy_btn.isEnabled() and not win.clear_btn.isEnabled() and not win.save_btn.isEnabled()
     print("ok  Clear resets the window")
 
     win.close()
+    tmp_data_dir.cleanup()
     print("ALL GUI CHECKS PASSED")
 
 

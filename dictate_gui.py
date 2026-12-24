@@ -11,6 +11,7 @@ window has focus (Ctrl+Space is taken by Hyprland/Hex on this desktop).
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -119,13 +120,17 @@ class DictationWindow(QWidget):
     transcribed = Signal(str, float)
     transcribe_failed = Signal(str)
 
-    def __init__(self, recorder: Recorder | None = None) -> None:
+    def __init__(
+        self, recorder: Recorder | None = None, data_dir: Path | None = None
+    ) -> None:
         super().__init__()
         self.recorder = recorder or Recorder()
+        self.data_dir = data_dir or (ROOT / "my_data")
         self.model: WhisperModel | None = None
         self.recording = False
         self.busy = False  # transcribing
         self._started = 0.0
+        self._last_audio: np.ndarray | None = None
 
         self.setWindowTitle("Kurdish Dictation")
         self.resize(560, 460)
@@ -188,6 +193,15 @@ class DictationWindow(QWidget):
         self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_btn.clicked.connect(self._copy)
 
+        self.save_btn = QPushButton("Save Sample")
+        self.save_btn.setMinimumHeight(54)
+        self.save_btn.setEnabled(False)
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_btn.setToolTip(
+            "Save the last recording + edited transcript into my_data/ for fine-tuning"
+        )
+        self.save_btn.clicked.connect(self._save_sample)
+
         self.clear_btn = QPushButton("Clear")
         self.clear_btn.setMinimumHeight(54)
         self.clear_btn.setEnabled(False)
@@ -198,6 +212,7 @@ class DictationWindow(QWidget):
         buttons.setSpacing(10)
         buttons.addWidget(self.record_btn, 2)
         buttons.addWidget(self.copy_btn, 1)
+        buttons.addWidget(self.save_btn, 1)
         buttons.addWidget(self.clear_btn, 1)
 
         self.hotwords_cb = QCheckBox("English / dev hotwords")
@@ -292,8 +307,10 @@ class DictationWindow(QWidget):
         if len(audio) < SAMPLE_RATE * 0.3:
             self._set_status("Too short — click Record and speak a little longer")
             return
+        self._last_audio = audio
         self.busy = True
         self.record_btn.setEnabled(False)
+        self._update_buttons()
         self._set_status("Transcribing…")
         hotwords = HOTWORDS if self.hotwords_cb.isChecked() else None
         threading.Thread(
@@ -326,9 +343,12 @@ class DictationWindow(QWidget):
         self.record_btn.setEnabled(True)
         self.record_btn.setFocus()
         if not text:
+            self._last_audio = None
+            self._update_buttons()
             self._set_status(f"No speech recognized ({seconds:.1f}s) — try again")
             return
         self.transcript.setPlainText(text)
+        self._update_buttons()
         if self._copy_to_clipboard(text):
             self._set_status(f"Done in {seconds:.1f}s · copied to clipboard")
         else:
@@ -338,7 +358,9 @@ class DictationWindow(QWidget):
 
     def _on_transcribe_failed(self, message: str) -> None:
         self.busy = False
+        self._last_audio = None
         self.record_btn.setEnabled(True)
+        self._update_buttons()
         self._set_status(f"Transcription failed: {message}", error=True)
 
     # --- transcript actions -------------------------------------------------
@@ -360,8 +382,46 @@ class DictationWindow(QWidget):
         else:
             self._set_status("Clipboard unavailable on this system", error=True)
 
+    def _save_sample(self) -> None:
+        text = " ".join(self.transcript.toPlainText().split())
+        if not text or self._last_audio is None or len(self._last_audio) == 0:
+            return
+        clips_dir = self.data_dir / "clips"
+        clips_dir.mkdir(parents=True, exist_ok=True)
+        meta_path = self.data_dir / "metadata.tsv"
+
+        existing = sorted(clips_dir.glob("*.wav"))
+        next_num = 1
+        for p in existing:
+            if p.stem.isdigit():
+                next_num = max(next_num, int(p.stem) + 1)
+        filename = f"{next_num:04d}.wav"
+        wav_path = clips_dir / filename
+
+        pcm = (np.clip(self._last_audio, -1.0, 1.0) * 32767).astype("<i2")
+        with wave.open(str(wav_path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(SAMPLE_RATE)
+            wf.writeframes(pcm.tobytes())
+
+        duration_s = len(self._last_audio) / SAMPLE_RATE
+        write_header = not meta_path.exists()
+        with meta_path.open("a", encoding="utf-8") as mf:
+            if write_header:
+                mf.write("path\tsentence\tduration_s\n")
+            mf.write(f"clips/{filename}\t{text}\t{duration_s:.2f}\n")
+
+        total = sum(1 for _ in meta_path.open("r", encoding="utf-8")) - 1
+        self._last_audio = None
+        self._update_buttons()
+        self._set_status(f"Saved {filename} ({duration_s:.1f}s) · {total} total")
+        self.record_btn.setFocus()
+
     def _clear(self) -> None:
         self.transcript.clear()
+        self._last_audio = None
+        self._update_buttons()
         if not self.recording and not self.busy and self.model is not None:
             self._set_status("Ready")
         self.record_btn.setFocus()
@@ -370,6 +430,9 @@ class DictationWindow(QWidget):
         has_text = bool(self.transcript.toPlainText().strip())
         self.copy_btn.setEnabled(has_text)
         self.clear_btn.setEnabled(has_text)
+        self.save_btn.setEnabled(
+            has_text and self._last_audio is not None and not self.busy
+        )
 
     def _set_status(self, text: str, error: bool = False) -> None:
         self.status.setText(text)

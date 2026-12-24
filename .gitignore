@@ -4,4 +4,5 @@ __pycache__/
 ct2-ckb*/
 kaggle-out/
 samples/
+my_data/
 train.log
