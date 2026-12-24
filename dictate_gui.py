@@ -200,13 +200,14 @@ class DictationWindow(QWidget):
         self.copy_btn.setMinimumHeight(54)
         self.copy_btn.setEnabled(False)
         self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_btn.setToolTip("Copy transcript to clipboard (Ctrl+Shift+C)")
         self.copy_btn.clicked.connect(self._copy)
 
         self.play_btn = QPushButton("Play")
         self.play_btn.setMinimumHeight(54)
         self.play_btn.setEnabled(False)
         self.play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.play_btn.setToolTip("Replay the last recorded clip")
+        self.play_btn.setToolTip("Replay the last recorded clip (Ctrl+P)")
         self.play_btn.clicked.connect(self._play_last)
 
         self.save_btn = QPushButton("Save Sample")
@@ -214,7 +215,7 @@ class DictationWindow(QWidget):
         self.save_btn.setEnabled(False)
         self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_btn.setToolTip(
-            "Save the last recording + edited transcript into my_data/ for fine-tuning"
+            "Save the last recording + edited transcript into my_data/ (Ctrl+S)"
         )
         self.save_btn.clicked.connect(self._save_sample)
 
@@ -222,6 +223,7 @@ class DictationWindow(QWidget):
         self.clear_btn.setMinimumHeight(54)
         self.clear_btn.setEnabled(False)
         self.clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clear_btn.setToolTip("Clear transcript (Ctrl+L)")
         self.clear_btn.clicked.connect(self._clear)
 
         buttons = QHBoxLayout()
@@ -239,8 +241,11 @@ class DictationWindow(QWidget):
             "Leave off for pure Kurdish."
         )
 
-        hint = QLabel("Ctrl+Shift+Space starts and stops recording")
+        hint = QLabel(
+            "Ctrl+Shift+Space Record · Ctrl+P Play · Ctrl+S Save · Ctrl+Shift+C Copy · Ctrl+L Clear"
+        )
         hint.setObjectName("subtitle")
+        hint.setWordWrap(True)
 
         footer = QHBoxLayout()
         footer.addWidget(hint)
@@ -259,9 +264,21 @@ class DictationWindow(QWidget):
         layout.addLayout(footer)
 
         # Ctrl+Space is globally bound to Hex in Hyprland, so use Ctrl+Shift+Space.
-        # Keep a reference: a local QShortcut gets garbage-collected and dies.
+        # Keep references on self: local QShortcut objects get garbage-collected.
         self.shortcut = QShortcut(QKeySequence("Ctrl+Shift+Space"), self)
         self.shortcut.activated.connect(self._toggle_recording)
+        self._shortcuts = [
+            self.shortcut,
+            self._bind_shortcut("Ctrl+P", self._play_last),
+            self._bind_shortcut("Ctrl+S", self._save_sample),
+            self._bind_shortcut("Ctrl+Shift+C", self._copy),
+            self._bind_shortcut("Ctrl+L", self._clear),
+        ]
+
+    def _bind_shortcut(self, keys: str, handler) -> QShortcut:
+        sc = QShortcut(QKeySequence(keys), self)
+        sc.activated.connect(handler)
+        return sc
 
     # --- model loading (background thread) ---------------------------------
 
@@ -405,6 +422,8 @@ class DictationWindow(QWidget):
             self._set_status("Clipboard unavailable on this system", error=True)
 
     def _play_last(self) -> None:
+        if not self.play_btn.isEnabled():
+            return
         if self._last_audio is None or len(self._last_audio) == 0:
             return
         try:
@@ -416,6 +435,8 @@ class DictationWindow(QWidget):
             self._set_status(f"Playing last clip ({duration_s:.1f}s)…")
 
     def _save_sample(self) -> None:
+        if not self.save_btn.isEnabled():
+            return
         text = " ".join(self.transcript.toPlainText().split())
         if not text or self._last_audio is None or len(self._last_audio) == 0:
             return

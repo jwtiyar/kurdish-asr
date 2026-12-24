@@ -157,25 +157,32 @@ def main():
     print("ok  transcribed:", text)
     print("ok  status:", win.status.text())
 
-    # Play replays the last recorded clip before editing/saving.
+    # Play replays the last recorded clip before editing/saving (via Ctrl+P shortcut).
     assert win.play_btn.isEnabled(), "Play should be enabled after transcription"
-    click(win.play_btn)
+    QTest.keyClick(win, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
     assert len(played) == 1 and played[0] == (len(audio), 16000), played
     assert win.status.text().startswith("Playing last clip"), win.status.text()
-    print("ok  Play replays recorded clip")
+    print("ok  Ctrl+P replays recorded clip")
 
-    # Editing the transcript and pressing Copy copies the edited text.
+    # Editing the transcript and pressing Ctrl+Shift+C copies the edited text.
     edited = "تاقیکردنەوەی دەستکاریکراو"
     win.transcript.setPlainText(edited)
     app.processEvents()
-    click(win.copy_btn)
+    QTest.keyClick(
+        win,
+        Qt.Key.Key_C,
+        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+    )
+    app.processEvents()
     assert win.status.text() == "Copied to clipboard", win.status.text()
     assert pyperclip.paste().strip() == edited, pyperclip.paste()
-    print("ok  Copy copies edited transcript")
+    print("ok  Ctrl+Shift+C copies edited transcript")
 
-    # Save Sample writes 0001.wav + metadata.tsv with the edited text and prevents double-save.
+    # Ctrl+S writes 0001.wav + metadata.tsv with the edited text and prevents double-save.
     assert win.save_btn.isEnabled(), "Save Sample should be enabled after transcription"
-    click(win.save_btn)
+    QTest.keyClick(win, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
     assert not win.save_btn.isEnabled(), "Save Sample should disable after saving to prevent duplicates"
     assert not win.play_btn.isEnabled(), "Play should disable after saving"
     assert "Saved 0001.wav" in win.status.text() and "1 total" in win.status.text(), win.status.text()
@@ -187,13 +194,15 @@ def main():
     rows = meta_path.read_text(encoding="utf-8").strip().splitlines()
     assert len(rows) == 2 and rows[0] == "path\tsentence\tduration_s"
     assert rows[1].startswith(f"clips/0001.wav\t{edited}\t"), rows[1]
-    print("ok  Save Sample wrote 0001.wav and metadata.tsv:", rows[1])
+    print("ok  Ctrl+S Save Sample wrote 0001.wav and metadata.tsv:", rows[1])
 
-    click(win.clear_btn)
+    # Ctrl+L clears the window.
+    QTest.keyClick(win, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
     assert not win.transcript.toPlainText()
     assert win.status.text() == "Ready", win.status.text()
     assert not win.copy_btn.isEnabled() and not win.clear_btn.isEnabled() and not win.save_btn.isEnabled()
-    print("ok  Clear resets the window")
+    print("ok  Ctrl+L clears the window")
 
     win.close()
     tmp_data_dir.cleanup()
