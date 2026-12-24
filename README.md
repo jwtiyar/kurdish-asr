@@ -127,7 +127,8 @@ via `compare_models.py`):
 | `razhan/whisper-small-ckb` (original) | **62.90%** | Colab T4 run (`105 s`, 500/500). Frequent Arabic `ه`/`ی` instead of Sorani `ە`/`ێ`, word-boundary errors, and repetition loops (e.g. `[5]` repeating `کەکی`). |
 | **ours** (CV28 fine-tune, epoch 1) | 25.18% | Training eval on Kaggle. |
 | **ours** (CV28 fine-tune, epoch 2) | 20.36% | Training eval on Kaggle (+42.54 points better than `razhan` on the same 500 clips). |
-| **ours** (CV28 fine-tune, epoch 3, active) | **20.15%** | Cleaned formal Sorani labels (`2,566` Arabic-keyboard rows dropped, `31,426` unified to `ھ`/`ە`), `lr=5e-6`. **CER: 7.59%** (~92.4% character accuracy). Natively emits `U+06BE` (`ھ`) with zero `U+0647` (`ه`) on `clip2.wav`. Saved as `ct2-ckb/`. |
+| **ours** (CV28 fine-tune, epoch 3) | **20.15%** | Cleaned formal Sorani labels (`2,566` Arabic-keyboard rows dropped, `31,426` unified to `ھ`/`ە`), `lr=5e-6`. **CER: 7.59%** (~92.4% character accuracy). Natively emits `U+06BE` (`ھ`) with zero `U+0647` (`ه`). |
+| **ours** (Epoch 3 + personal LoRA, active) | **23.21%** *(personal)* | LoRA (`r=16`, `q/k/v/out_proj`, `lr=5e-4`, best epoch 2) on 45 personal clips via `adapt_lora.py`. Improved 10 held-out personal clips from **25.89% → 23.21% WER** (+2.68 pts) and **6.46% → 6.13% CER**, and restored exact `دەنگوباست` on `clip1.wav` while keeping native `U+06BE` (`ھ`). Saved as `ct2-ckb/`. |
 
 *Note:* `razhan`'s model card reports `6.13%` on its own Common Voice 15 test
 split (2022), which is not comparable to unseen CV28 speakers.
