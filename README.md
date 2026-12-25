@@ -123,3 +123,9 @@ Evaluated on the same **500 speaker-disjoint Common Voice 28 dev clips** (`SEED 
 - **`samples/clip2.wav` (10.0 s)**
   - `razhan`: `من باشم زۆر سوپاس دەکەم، ئهگر تۆ باش بیت، هیچ کاریەکم نییە هیوادارم تۆش باش بیت، بەڵام ئەم کارانه بکە.` (9.7 s)
   - ours (`beam=5`): `من باشم زۆر سوپاس دەکەم ئەگەر تۆ باش بیت. هیچ کارێکم نییە هیوادارم تۆش باش بیت، بەڵام ئەم کارانە بکە.` (9.0 s) — fixed `ئهگر` → `ئەگەر`, `کاریەکم` → `کارێکم`, `کارانه` → `کارانە`.
+
+## License
+
+- **Code:** [MIT](LICENSE) (`Copyright (c) 2026 Jutyar Ali Nariman`).
+- **Model weights:** [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) (matching `razhan/whisper-small-ckb`; built on `openai/whisper-small`, MIT).
+- **Dataset:** Mozilla Common Voice 28.0 Central Kurdish (CC0).
