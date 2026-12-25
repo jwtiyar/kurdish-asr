@@ -50,9 +50,10 @@ What it does:
   `--base-model <path-or-hf-id> --epochs 1` to continue training from a previous
   checkpoint
 - 95/5 split by `client_id`, so no speaker is in both train and dev
-- cleans training labels (`ھ`→`ه`, `ي`→`ی`, `ك`→`ک`, strips tatweel/diacritics)
-  and drops Arabic-keyboard `ه`-for-`ە` corrupted rows from the training split
-  while leaving dev untouched for apples-to-apples WER comparison
+- cleans training labels (normalizes to formal Sorani `ھ` U+06BE / `ە` U+06D5,
+  `ي`→`ی`, `ك`→`ک`, strips tatweel/diacritics) and drops Arabic-keyboard
+  `ه`-for-`ە` corrupted rows from the training split while leaving dev untouched
+  for apples-to-apples WER comparison
 - 2 epochs, lr 1e-5, fp16, batch 16, SpecAugment, gradient checkpointing
 - saves a checkpoint at the end of each epoch and resumes if the session dies
 - writes `/kaggle/working/whisper-small-ckb` and `whisper-small-ckb-ct2`
@@ -60,6 +61,38 @@ What it does:
 Runtime: roughly 5 h per epoch on one T4 (measured: 4.8 h for 115k clips),
 so 2 epochs ≈ 10 h, near Kaggle's 12 h cap. Both T4s need `accelerate launch
 --num_processes 2 train_ckb.py` from a `.py` file; one card is simpler.
+
+### Whisper large-v3-turbo (LoRA on Kaggle T4 / T4 x2)
+
+`train_turbo.py` fine-tunes `openai/whisper-large-v3-turbo` (809M params, 128
+mel bins, 32 encoder / 4 decoder layers) with LoRA (`r=32`, `alpha=64`,
+attention + MLP projections) using the exact same CV28 speaker-disjoint split
+(`SEED = 42`), Arabic-keyboard filtering, formal Sorani labels, and raw-dev
+`WER`/`CER` scoring as `train_ckb.py`:
+
+```bash
+pip install -U datacollective transformers datasets accelerate peft jiwer ctranslate2
+python train_turbo.py --prepare-only
+# On 2x T4:
+accelerate launch --num_processes 2 --mixed_precision fp16 --dynamo_backend no train_turbo.py
+# Or on 1x T4:
+python train_turbo.py
+```
+
+Key behaviors:
+- `--prepare-only` downloads/extracts CV28 and caches HF weights once before
+  DDP workers start (no download race).
+- Auto-scales `gradient_accumulation_steps` (`--grad-accum 0`) to keep
+  effective batch size 16 on both 1× T4 and 2× T4.
+- `--max-hours 10.5` saves and stops cleanly across all DDP ranks before
+  Kaggle's 12 h cap, writing `run_state.json`.
+- Cross-session chaining: pass `--resume-checkpoint <ckpt>` to finish an
+  interrupted epoch, or `--resume-adapter <lora_dir> --lr 5e-5 --warmup-steps 200`
+  to start the next epoch.
+- Exports the LoRA adapter (`whisper-large-v3-turbo-ckb-lora`), merged fp16 HF
+  model (`whisper-large-v3-turbo-ckb`), and CT2 int8 bundle
+  (`whisper-large-v3-turbo-ckb-ct2`, copying `tokenizer.json` and 128-mel
+  `preprocessor_config.json` for `faster-whisper`).
 
 ## 3. Local CLI smoke test & personal LoRA adaptation
 
