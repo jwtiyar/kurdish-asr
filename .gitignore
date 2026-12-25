@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 ct2-ckb*/
+gguf/
 kaggle-out/
 samples/
 my_data/
